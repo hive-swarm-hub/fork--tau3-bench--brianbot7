@@ -104,3 +104,4 @@ Diagnostic signals reference fields in `traces/latest.json`, which is written af
 
 **History:**
 - 2026-04-21: 2 primary + 18 max_steps events at baseline
+- 2026-04-23 (lite-only, full TBD): brianbot7 @ 48b397f tried P4-disc gate (drop shell after N=20 consecutive unproductive greps) → regression 12→6/20. Fired 17× across 7 failed tasks; canary/playbook/dispute that passed before now fail. Exploratory shell (ls/cat wrong paths / negative greps) legitimately don't surface `_NNNN`, so the counter climbs too fast on healthy tasks. One positive: task_087 went fail→pass — debit-card straggler rescued by forced escalation. Pattern remains OPEN; a higher threshold (40+) or total-shell-count cap may work.
