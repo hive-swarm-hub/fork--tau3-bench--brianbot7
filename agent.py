@@ -41,12 +41,17 @@ from tau2.agent.base.llm_config import LLMConfigMixin
 # repo and would crash the agent at import time.
 from interventions import REGISTRY, HookContext
 from interventions import prefer_discoverable_reads as _intv_J  # noqa: F401  (registers on import)
+from interventions import execution_discipline as _intv_P4  # noqa: F401
 
-# J is flagged experimental in its source; make it active for eval runs.
+# Both are flagged experimental in their sources; make active for eval.
 REGISTRY.set_status("J", "active")
+REGISTRY.set_status("P4-disc", "active")
 
-# Matches τ³ discoverable tool names like `get_bank_account_transactions_9173`.
-_DISCOVERABLE_NAME_RE = re.compile(r"\b[a-z][a-z0-9_]*_\d{3,}\b")
+# τ³ discoverable tool names carry a _NNNN suffix with ≥4 digits (e.g.
+# get_bank_account_transactions_9173). 3-digit suffixes like `task_091`
+# are IDs, not tools, so require \d{4,} to avoid false positives in
+# `mentioned_in_kb`.
+_DISCOVERABLE_NAME_RE = re.compile(r"\b[a-z][a-z0-9_]*_\d{4,}\b")
 
 
 # ── SYSTEM PROMPT ───────────────────────────────────────────────────────────
@@ -89,6 +94,9 @@ class CustomAgentState(BaseModel):
     # matched back to the call they answer.
     pending_calls: dict[str, dict] = Field(default_factory=dict)
     intervention_log: list[dict] = Field(default_factory=list)
+    # P4-disc: consecutive shell calls whose output added no new _NNNN name
+    # to mentioned_in_kb. Reset on a productive shell call.
+    unproductive_shell_count: int = 0
 
     class Config:
         arbitrary_types_allowed = True
@@ -194,9 +202,18 @@ class CustomAgent(
                 variant = (pending["args"] or {}).get("agent_tool_name")
                 if variant:
                     state.unlocked_for_agent.add(variant)
+
+            before = len(state.mentioned_in_kb)
             if tm.content:
                 for match in _DISCOVERABLE_NAME_RE.findall(str(tm.content)):
                     state.mentioned_in_kb.add(match)
+            added_new_name = len(state.mentioned_in_kb) > before
+
+            if pending and pending["name"] == "shell":
+                if added_new_name:
+                    state.unproductive_shell_count = 0
+                else:
+                    state.unproductive_shell_count += 1
 
     def _apply_gate_pre(
         self, assistant_message: AssistantMessage, state: CustomAgentStateType
@@ -212,6 +229,7 @@ class CustomAgent(
         ctx_state = {
             "unlocked_for_agent": state.unlocked_for_agent,
             "mentioned_in_kb": state.mentioned_in_kb,
+            "unproductive_shell_count": state.unproductive_shell_count,
         }
 
         kept: list[ToolCall] = []
