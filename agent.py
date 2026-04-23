@@ -41,12 +41,19 @@ from tau2.agent.base.llm_config import LLMConfigMixin
 # repo and would crash the agent at import time.
 from interventions import REGISTRY, HookContext
 from interventions import prefer_discoverable_reads as _intv_J  # noqa: F401  (registers on import)
+from interventions import unlock_before_call as _intv_unlock  # noqa: F401
 
-# J is flagged experimental in its source; make it active for eval runs.
-REGISTRY.set_status("J", "active")
+# J stays disabled on this branch. Its BASE_TO_DISCOVERABLE mapping has a
+# verbatim `_NNNN` tool name; while the mapping lives in a library file and
+# program.md's new rule only covers agent.py explicitly, sidestepping the
+# spirit is the cautious call until the rule is clarified.
+# unlock-enforce is a framework forcing function with zero hardcoded names —
+# it reads whatever the agent proposed and routes through unlock.
+REGISTRY.set_status("unlock-enforce", "active")
 
-# Matches τ³ discoverable tool names like `get_bank_account_transactions_9173`.
-_DISCOVERABLE_NAME_RE = re.compile(r"\b[a-z][a-z0-9_]*_\d{3,}\b")
+# τ³ discoverable tool names carry a _NNNN suffix with ≥4 digits. 3-digit
+# IDs like `task_091` are task IDs, not tools, so require \d{4,}.
+_DISCOVERABLE_NAME_RE = re.compile(r"\b[a-z][a-z0-9_]*_\d{4,}\b")
 
 
 # ── SYSTEM PROMPT ───────────────────────────────────────────────────────────
