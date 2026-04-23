@@ -25,7 +25,7 @@ from typing import Optional
 from interventions import REGISTRY, HookContext, HookResult, Intervention
 
 
-THRESHOLD = 20
+THRESHOLD = 40
 
 
 def execution_discipline(ctx: HookContext) -> Optional[HookResult]:
