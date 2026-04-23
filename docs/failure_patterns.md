@@ -35,6 +35,7 @@ Diagnostic signals reference fields in `traces/latest.json`, which is written af
 
 **History:**
 - 2026-04-21: 69/73 failures (94%) at baseline
+- 2026-04-22 (lite-only, full TBD): 7/8 failures on brianbot7's lite @ acbcba4 (12/20 pass). Missing-unlocks heavily on the debit-card family (`activate_debit_card_829[1/2/3]` on tasks 076/087/091), `apply_statement_credit_8472` (019/036), `file_credit_card_transaction_dispute_4829` (017/036). None of these have a base @is_tool equivalent — intervention J (prefer_discoverable_reads) did not fire on this run.
 
 ---
 
