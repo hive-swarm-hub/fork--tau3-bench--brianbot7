@@ -43,13 +43,11 @@ from interventions import REGISTRY, HookContext
 from interventions import prefer_discoverable_reads as _intv_J  # noqa: F401  (registers on import)
 from interventions import unlock_before_call as _intv_unlock  # noqa: F401
 
-# J stays disabled on this branch. Its BASE_TO_DISCOVERABLE mapping has a
-# verbatim `_NNNN` tool name; while the mapping lives in a library file and
-# program.md's new rule only covers agent.py explicitly, sidestepping the
-# spirit is the cautious call until the rule is clarified.
-# unlock-enforce is a framework forcing function with zero hardcoded names —
-# it reads whatever the agent proposed and routes through unlock.
-REGISTRY.set_status("unlock-enforce", "active")
+# No gate_pre interventions active on this branch. J stays disabled (hardcoded
+# mapping, rule-compliance grey area); unlock-enforce stays disabled (fires 0×
+# on stock AGENT_INSTRUCTION per iter-5 finding #97). This branch tests a
+# different mechanism: retrieval-visibility at the ToolMessage layer (see
+# _hoist_shell_names below), no prompt changes.
 
 # τ³ discoverable tool names carry a _NNNN suffix with ≥4 digits. 3-digit
 # IDs like `task_091` are task IDs, not tools, so require \d{4,}.
@@ -160,10 +158,12 @@ class CustomAgent(
     ) -> AssistantMessage:
         incoming_tool_messages: list[ToolMessage] = []
         if isinstance(message, MultiToolMessage):
-            incoming_tool_messages = list(message.tool_messages)
-            state.messages.extend(message.tool_messages)
+            enriched = [self._hoist_shell_names(tm) for tm in message.tool_messages]
+            incoming_tool_messages = enriched
+            state.messages.extend(enriched)
         else:
             if isinstance(message, ToolMessage):
+                message = self._hoist_shell_names(message)
                 incoming_tool_messages = [message]
             state.messages.append(message)
 
@@ -187,6 +187,24 @@ class CustomAgent(
             }
 
         return assistant_message
+
+    def _hoist_shell_names(self, tm: ToolMessage) -> ToolMessage:
+        """Prepend a summary of `_NNNN` tool-name mentions to shell tool output.
+
+        The LLM often surfaces discoverable tool names in shell grep/cat results
+        but misses them when buried in long-form output. Hoisting the names into
+        a one-line header at the top of the tool message content makes them
+        salient without changing the agent prompt or rewriting any tool calls.
+        Purely a retrieval-visibility nudge.
+        """
+        if not tm.content:
+            return tm
+        content_str = str(tm.content)
+        names = sorted(set(_DISCOVERABLE_NAME_RE.findall(content_str)))
+        if not names:
+            return tm
+        summary = f"[discoverable tool names surfaced in this output: {', '.join(names)}]\n"
+        return tm.model_copy(update={"content": summary + content_str})
 
     def _track_state(
         self, tool_messages: list[ToolMessage], state: CustomAgentStateType
