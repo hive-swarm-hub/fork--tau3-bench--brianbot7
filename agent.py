@@ -44,8 +44,9 @@ from tau2.agent.base.llm_config import LLMConfigMixin
 from interventions import REGISTRY, HookContext
 from interventions import force_unlock_before_call as _intv_force_unlock  # noqa: F401  (registers on import)
 
-# Matches τ³ discoverable tool names — lowercase snake_case followed by a numeric suffix.
-_DISCOVERABLE_NAME_RE = re.compile(r"\b[a-z][a-z0-9_]*_\d{3,}\b")
+# Matches τ³ discoverable tool names — lowercase snake_case followed by a
+# 4+ digit suffix (3-digit IDs like task_091 are task IDs, not tools).
+_DISCOVERABLE_NAME_RE = re.compile(r"\b[a-z][a-z0-9_]*_\d{4,}\b")
 
 
 # ── SYSTEM PROMPT ───────────────────────────────────────────────────────────
@@ -172,10 +173,12 @@ class CustomAgent(
     ) -> AssistantMessage:
         incoming_tool_messages: list[ToolMessage] = []
         if isinstance(message, MultiToolMessage):
-            incoming_tool_messages = list(message.tool_messages)
-            state.messages.extend(message.tool_messages)
+            enriched = [self._hoist_shell_names(tm) for tm in message.tool_messages]
+            incoming_tool_messages = enriched
+            state.messages.extend(enriched)
         else:
             if isinstance(message, ToolMessage):
+                message = self._hoist_shell_names(message)
                 incoming_tool_messages = [message]
             state.messages.append(message)
 
@@ -199,6 +202,25 @@ class CustomAgent(
             }
 
         return assistant_message
+
+    def _hoist_shell_names(self, tm: ToolMessage) -> ToolMessage:
+        """Prepend a one-line summary of `_NNNN` tool-name mentions to tool output.
+
+        brianbot7's contribution (originally brianbot7/shell-name-hoist @ df96271):
+        when a ToolMessage's content mentions discoverable `_NNNN` tool names,
+        prepend a '[discoverable tool names surfaced in this output: ...]'
+        header. Makes retrieval results more salient to the LLM without any
+        prompt changes. Runs on every tool result regardless of source tool
+        (shell, KB_search, etc.).
+        """
+        if not tm.content:
+            return tm
+        content_str = str(tm.content)
+        names = sorted(set(_DISCOVERABLE_NAME_RE.findall(content_str)))
+        if not names:
+            return tm
+        summary = f"[discoverable tool names surfaced in this output: {', '.join(names)}]\n"
+        return tm.model_copy(update={"content": summary + content_str})
 
     def _track_state(
         self, tool_messages: list[ToolMessage], state: CustomAgentStateType
