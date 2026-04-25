@@ -43,6 +43,10 @@ from tau2.agent.base.llm_config import LLMConfigMixin
 # interventions are loaded here.
 from interventions import REGISTRY, HookContext
 from interventions import force_unlock_before_call as _intv_force_unlock  # noqa: F401  (registers on import)
+from interventions import verify_before_mutate as _intv_K  # noqa: F401
+
+# K is flagged experimental in source; activate for eval.
+REGISTRY.set_status("K", "active")
 
 # Matches τ³ discoverable tool names — lowercase snake_case followed by a
 # 4+ digit suffix (3-digit IDs like task_091 are task IDs, not tools).
@@ -109,6 +113,9 @@ class CustomAgentState(BaseModel):
     # matched back to the call they answer.
     pending_calls: dict[str, dict] = Field(default_factory=dict)
     intervention_log: list[dict] = Field(default_factory=list)
+    # Set non-empty after a successful log_verification result; consumed by
+    # intervention K to gate mutations on prior identity verification.
+    verified_user_ids: set[str] = Field(default_factory=set)
 
     class Config:
         arbitrary_types_allowed = True
@@ -227,14 +234,13 @@ class CustomAgent(
     ) -> None:
         for tm in tool_messages:
             pending = state.pending_calls.pop(tm.id, None)
-            if (
-                pending
-                and not getattr(tm, "error", False)
-                and pending["name"] == "unlock_discoverable_agent_tool"
-            ):
-                variant = (pending["args"] or {}).get("agent_tool_name")
-                if variant:
-                    state.unlocked_for_agent.add(variant)
+            if pending and not getattr(tm, "error", False):
+                if pending["name"] == "unlock_discoverable_agent_tool":
+                    variant = (pending["args"] or {}).get("agent_tool_name")
+                    if variant:
+                        state.unlocked_for_agent.add(variant)
+                elif pending["name"] == "log_verification":
+                    state.verified_user_ids.add("_verified")
             if tm.content:
                 for match in _DISCOVERABLE_NAME_RE.findall(str(tm.content)):
                     state.mentioned_in_kb.add(match)
@@ -253,6 +259,7 @@ class CustomAgent(
         ctx_state = {
             "unlocked_for_agent": state.unlocked_for_agent,
             "mentioned_in_kb": state.mentioned_in_kb,
+            "verified_user_ids": state.verified_user_ids,
         }
 
         kept: list[ToolCall] = []
